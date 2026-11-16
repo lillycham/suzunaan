@@ -105,6 +105,10 @@
   .bubble.bot .card-head { margin-bottom: 4px; }
   .bubble .request { display: none; }
   .bubble.show-prompt .request { display: block; }
+  /* With several samples: the kept reply is outlined, and its "keep" link reads "kept". */
+  .turn:has(.keep) .bubble.bot.chosen { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .bubble.bot.chosen .keep { font-size: 0; }
+  .bubble.bot.chosen .keep::after { content: "kept"; font-size: 12px; color: var(--muted); }
   .link { background: none; border: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; padding: 0; }
   .composer { position: sticky; bottom: 12px; margin-top: 14px; box-shadow: 0 4px 20px rgba(0,0,0,.12); }
   .composer #question { min-height: 44px; }
@@ -178,7 +182,7 @@
     <div class="row">
       <label>Max tokens <input type="number" id="maxTokens" value="300" min="1" max="2000"></label>
       <label>Seed <input type="number" id="seed" value="0"></label>
-      <label title="Run the same request this many times, each with a random seed (not in a chat)">Samples
+      <label title="Run the same request this many times, each with a random seed. In a chat, keep the reply that later turns should see.">Samples
         <input type="number" id="samples" value="1" min="1" max="8"></label>
       <button class="btn ghost" id="dice" title="A random seed">Random seed</button>
       <label><input type="checkbox" id="tokenView"> Show tokens</label>
@@ -301,7 +305,7 @@ $("tokenView").onchange = () => {
 $("go").onclick = generate;
 $("stop").onclick = $("stopChat").onclick = () => { stopped = true; running.forEach(c => c.abort()); };
 $("send").onclick = send;
-$("newChat").onclick = () => { if (!running.length) clearChat(); };
+$("newChat").onclick = () => { if (!running.length && !generating) clearChat(); };
 function clearChat() {
   for (const el of $("turns").querySelectorAll(".card")) cardData.delete(el);
   $("turns").innerHTML = "";
@@ -444,17 +448,26 @@ function setRunning(on) {
 }
 
 // ---------- chat ----------
-// Each turn: {content, extra (turn fields), answers: {model: text}}. Every model keeps
-// its own history, so in Compare each one sees only its own earlier answers.
+// Each turn: {content, extra (turn fields), chosen: {model: card}}. Every model keeps
+// its own history, so in Compare each one sees only its own earlier answers. With
+// Samples above 1, each model replies once per seed; the reply marked "kept" (the
+// first, until you pick another) is the one later turns see.
 let turns = [];
+const answerOf = card => card.tokens.filter(t => !t.prompt).map(t => t.text).join("").trim();
 
-function send() {
+function keep(turn, name, card) {
+  turn.chosen[name] = card;
+  for (const c of turn.cards) if (c.model === name) c.el.classList.toggle("chosen", c === card);
+}
+
+async function send() {
   const content = $("question").value.trim();
-  if (running.length || !content) return;
+  if (running.length || generating || !content) return;
   const names = [$("modelA").value];
   if ($("compare").checked) names.push($("modelB").value);
+  const n = Math.max(1, Math.min(8, Math.floor(+$("samples").value) || 1));
   const extra = readFields($("turnFields"));
-  const turn = { content, extra, answers: {} };
+  const turn = { content, extra, chosen: {}, cards: [] };
   const el = document.createElement("div");
   el.className = "turn";
   el.innerHTML = `<div class="bubble user"></div><div class="replies"></div>`;
@@ -468,24 +481,44 @@ function send() {
   $("turns").append(el);
   const base = request();
   const remember = base.fields.remember !== false;
-  for (const [i, name] of names.entries()) {
-    const messages = (remember ? turns.filter(t => name in t.answers) : []).flatMap(t =>
-      [{ role: "user", content: t.content, ...t.extra }, { role: "assistant", content: t.answers[name] }]);
-    messages.push({ role: "user", content, ...extra });
-    const card = newCard(name, replies);
-    card.el.classList.add("bubble", "bot");
-    const btn = Object.assign(document.createElement("button"), { className: "link", textContent: "prompt" });
-    btn.title = "Show the full prompt sent to the model";
-    btn.onclick = () => card.el.classList.toggle("show-prompt");
-    card.el.querySelector(".card-head").append(btn);
-    run(card, { ...base, model: name, messages, ablate: i === 0 ? base.ablate : [] }).then(() => {
-      turn.answers[name] = card.tokens.filter(t => !t.prompt).map(t => t.text).join("").trim();
-    });
-  }
+  // Each model's history: the kept reply of each earlier turn it answered.
+  const messages = Object.fromEntries(names.map(name => {
+    const m = (remember ? turns.filter(t => t.chosen[name]) : []).flatMap(t =>
+      [{ role: "user", content: t.content, ...t.extra }, { role: "assistant", content: answerOf(t.chosen[name]) }]);
+    return [name, [...m, { role: "user", content, ...extra }]];
+  }));
   turns.push(turn);
   $("question").value = "";
   for (const t of $("turnFields").querySelectorAll("textarea, input[type=text]")) t.value = "";
   el.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  const seeds = n === 1 ? [base.seed] : Array.from({ length: n }, () => Math.floor(Math.random() * 1e6));
+  stopped = false; generating = true;
+  try {
+    for (const seed of seeds) {
+      if (stopped) break;
+      await Promise.all(names.map((name, i) => {
+        const card = newCard(name, replies, n > 1 ? `  seed ${seed}` : "");
+        card.el.classList.add("bubble", "bot");
+        turn.cards.push(card);
+        const head = card.el.querySelector(".card-head");
+        const btn = Object.assign(document.createElement("button"), { className: "link", textContent: "prompt" });
+        btn.title = "Show the full prompt sent to the model";
+        btn.onclick = () => card.el.classList.toggle("show-prompt");
+        head.append(btn);
+        if (n > 1) {
+          const k = Object.assign(document.createElement("button"), { className: "link keep", textContent: "keep" });
+          k.title = "Use this reply as the model's answer in later turns";
+          k.onclick = () => keep(turn, name, card);
+          head.append(k);
+        }
+        if (!turn.chosen[name]) keep(turn, name, card);
+        return run(card, { ...base, model: name, seed, messages: messages[name], ablate: i === 0 ? base.ablate : [] });
+      }));
+    }
+  } finally {
+    generating = false;
+  }
 }
 
 // One span per token. It holds both its piece (the token itself) and its text (the
