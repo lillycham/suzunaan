@@ -142,6 +142,21 @@ def head_map(backend: Backend, ids, window=256):
 
 
 @torch.no_grad()
+def chunk_map(backend: Backend, ids):
+    """Where the model splits the last `context` ids into chunks: (offset, p, starts),
+    one value per token from offset. See Backend.chunks."""
+    need(backend, "chunks")
+    if not ids:
+        raise ValueError("The chunk view needs at least 1 token")
+    offset = max(0, len(ids) - backend.context)
+    p, starts = backend.chunks(ids[offset:])
+    p, starts = p.float().cpu(), starts.bool().cpu()
+    if p.shape != (len(ids) - offset,) or starts.shape != p.shape:
+        raise ValueError(f"chunks() gave shapes {tuple(p.shape)} and {tuple(starts.shape)} for {len(ids) - offset} tokens")
+    return offset, r(p.tolist()), starts.tolist()
+
+
+@torch.no_grad()
 def neuron_map(backend: Backend, ids, layer, start, end, top=64, threshold=0.1):
     """The feed-forward neurons of one layer on positions start..end-1:
     (start, active, index, acts).

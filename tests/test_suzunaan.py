@@ -107,6 +107,14 @@ def test_matrix_head_map_neurons(toy):
     assert len(active) == toy.layers and len(index) == 8 and len(acts[0]) == len(ids)
 
 
+def test_chunk_map(toy):
+    ids = list(b"chunks of text") * 6                     # 84 tokens: more than the context
+    offset, p, starts = views.chunk_map(toy, ids)
+    assert offset == len(ids) - toy.context and len(p) == len(starts) == toy.context
+    assert starts[0] and p[0] == 1 and all(0 <= v <= 1 for v in p)
+    assert starts == [v >= 0.5 for v in p] and 1 < sum(starts) < len(starts)
+
+
 def test_views_check_their_input(toy):
     with pytest.raises(ValueError):
         views.attention_matrix(toy, [1, 2, 3], 9, 0, 0, 3)
@@ -206,3 +214,5 @@ def test_server_views(server):
     assert len(lens["rows"]) == 3
     hm = json.loads(post(server + "/api/headmap", {"model": "toy-a", "ids": ids, "ablate": [[1, 1]]}))
     assert hm["repeats"] == 3
+    ch = json.loads(post(server + "/api/chunks", {"model": "toy-a", "ids": ids}))
+    assert ch["offset"] == 0 and len(ch["p"]) == len(ch["starts"]) == 6 and ch["starts"][0]

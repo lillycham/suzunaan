@@ -65,7 +65,7 @@ class Toy(nn.Module):
 
 
 class ToyBackend:
-    capabilities = frozenset({"attention", "lens", "neurons", "ablate"})
+    capabilities = frozenset({"attention", "lens", "neurons", "ablate", "chunks"})
 
     def __init__(self, device="cpu", seed=0):
         torch.manual_seed(seed)
@@ -115,6 +115,13 @@ class ToyBackend:
 
     def unembed(self, h):
         return self.model.out(self.model.ln(h))
+
+    def chunks(self, ids):
+        # As an H-Net's router: a chunk starts where a token's state turns away from the
+        # one before. Here the states are the embeddings, so this is only an example.
+        x = F.normalize(self.model.embed(torch.tensor([ids], device=self.device))[0], dim=-1)
+        p = torch.cat([x.new_ones(1), ((1 - (x[1:] * x[:-1]).sum(-1)) / 2).clamp(0, 1)])
+        return p, p >= 0.5
 
     def ablated(self, heads):
         if not heads:

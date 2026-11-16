@@ -10,6 +10,7 @@ inside the model; `capabilities` says which of them this backend has.
     lens         trace(..., {"resid"}) + unembed   logit lens
     neurons      trace(..., {"mlp"})   neurons
     ablate       ablated(heads)        "switch off heads"
+    chunks       chunks(ids)           where the model splits the text into chunks
 
 One more optional method makes generation fast: decoder() gives a Decoder, which
 keeps a cache (keys and values, a recurrent state) between steps, so that each new
@@ -25,7 +26,7 @@ from typing import Any, Callable, Iterable, Literal, Protocol, runtime_checkable
 import torch
 
 Kind = Literal["resid", "attn", "mlp"]
-CAPABILITIES = frozenset({"attention", "lens", "neurons", "ablate"})
+CAPABILITIES = frozenset({"attention", "lens", "neurons", "ablate", "chunks"})
 
 
 @dataclass(frozen=True)
@@ -180,3 +181,9 @@ class Backend(Protocol):
 
     def ablated(self, heads: Iterable[tuple[int, int]]) -> AbstractContextManager:
         """While inside, the output of each (layer, head) is 0."""
+
+    def chunks(self, ids: list[int]) -> tuple[torch.Tensor, torch.Tensor]:
+        """For a model that groups its tokens into chunks (such as an H-Net, whose router
+        splits bytes into chunks for its main network): (p, starts), each of shape (T,),
+        on ids (batch 1, at most `context` of them). p: the model's probability that each
+        token starts a chunk. starts (bool): the model's decision. Token 0 starts one."""

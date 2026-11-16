@@ -24,6 +24,7 @@ A Backend is like a type class instance for one loaded model. `suzunaan/backend.
 | Optional | `trace` with `"resid"`, and `unembed`                         | Logit lens                                |
 | Optional | `trace` with `"mlp"`                                          | Neurons                                   |
 | Optional | `ablated`                                                     | "Switch off heads"                        |
+| Optional | `chunks`                                                      | Chunks (for a model such as an H-Net)     |
 | Optional | `decoder`                                                     | Fast generation (a cache between steps)   |
 
 `capabilities` names the optional parts that the backend has. The page shows only those views.

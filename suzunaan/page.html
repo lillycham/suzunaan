@@ -144,6 +144,12 @@
     font: 9px var(--mono); color: var(--text); cursor: pointer;
     background: color-mix(in oklab, var(--attn) calc(var(--w, 0) * 85%), var(--panel)); }
   .hm .g button:disabled { cursor: default; opacity: .4; }
+  /* Chunks: one box per chunk; each token shaded by its probability of starting one. */
+  .chunks { white-space: pre-wrap; word-wrap: break-word; font: 13px/2.2 var(--mono); }
+  .chunks .chunk { border: 1px solid var(--muted); border-radius: 4px; padding: 2px 0; margin-right: 2px;
+    -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .chunks .chunk span { border-radius: 2px; background: color-mix(in oklab, var(--attn) calc(var(--p, 0) * 70%), transparent); }
+  .chunks .chunk span.prompt { color: var(--muted); }
 
   #tip { position: fixed; z-index: 10; pointer-events: none; background: var(--panel); color: var(--text);
     border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font: 12px/1.5 var(--mono);
@@ -370,7 +376,7 @@ async function generate() {
 }
 
 const VIZ = [["conf", "Confidence", null], ["lens", "Logit lens", "lens"], ["matrix", "Attention matrix", "attention"],
-             ["heads", "Head map", "attention"], ["neurons", "Neurons", "neurons"]];
+             ["heads", "Head map", "attention"], ["neurons", "Neurons", "neurons"], ["chunks", "Chunks", "chunks"]];
 
 function newCard(model, parent = $("cards"), label = "") {
   const el = document.createElement("div");
@@ -708,6 +714,7 @@ async function showViz(card, kind, opts = {}) {
     else if (kind === "lens") await lens(card, panel);
     else if (kind === "matrix") await matrix(card, panel, opts);
     else if (kind === "neurons") await neurons(card, panel, opts);
+    else if (kind === "chunks") await chunks(card, panel);
     else await headMap(card, panel);
   } catch (e) {
     panel.innerHTML = `<div class="error"></div>`;
@@ -910,6 +917,45 @@ async function neurons(card, panel, opts) {
       <div>activation ${a[k][c].toFixed(3)}</div>`, e);
   };
   cv.onmouseleave = hideTip;
+}
+
+// Where the model splits the text into chunks (an H-Net's router, for example): one box
+// per chunk, which the model's main network sees as one step. A token's shade is the
+// model's probability that it starts a chunk.
+async function chunks(card, panel) {
+  const { offset, p, starts } = await post("/api/chunks", { model: card.model, ids: card.ids, ablate: card.ablate || [] });
+  const lengths = [];
+  for (const start of starts) start ? lengths.push(1) : lengths[lengths.length - 1]++;
+  const sorted = [...lengths].sort((a, b) => a - b);
+  panel.innerHTML = `<h4>Chunks: where the model splits the text</h4>
+    <div class="sub">A box: one chunk, which the model's main network sees as one step. Shade: the model's probability
+    that the token starts a chunk. ${p.length} tokens in ${lengths.length} chunks: ${(p.length / lengths.length).toFixed(2)}
+    tokens per chunk (shortest ${sorted[0]}, median ${sorted[sorted.length >> 1]}, longest ${sorted.at(-1)}).${offset ?
+    ` The first ${offset} tokens are before the context, so they are not shown.` : ""}</div><div class="chunks"></div>`;
+  const root = panel.querySelector(".chunks");
+  let box = null, k = -1;
+  p.forEach((v, j) => {
+    const t = card.tokens[offset + j];
+    if (starts[j]) {
+      box = Object.assign(document.createElement("span"), { className: "chunk" });
+      root.append(box);
+      k++;
+    }
+    const s = document.createElement("span");
+    s.textContent = t.special ? `⟨${t.piece}⟩` : t.text.replace(/\n/g, "↵\n");
+    if (t.prompt) s.className = "prompt";
+    s.style.setProperty("--p", v);
+    Object.assign(s.dataset, { j, k });
+    box.append(s);
+  });
+  root.onmousemove = e => {
+    const s = e.target.closest("span[data-j]");
+    if (!s) return hideTip();
+    const j = +s.dataset.j, k = +s.dataset.k;
+    showTip(`<div><b>${esc(JSON.stringify(card.tokens[offset + j].piece))}</b> (token ${offset + j})</div>
+      <div>p(starts a chunk) = ${p[j].toFixed(3)}</div><div>chunk ${k + 1} of ${lengths.length}: ${lengths[k]} tokens</div>`, e);
+  };
+  root.onmouseleave = hideTip;
 }
 
 init();

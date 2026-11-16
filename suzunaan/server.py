@@ -112,7 +112,8 @@ class Handler(BaseHTTPRequestHandler):
             req = self.read_json()
             if self.path == "/api/generate":
                 return self.generate(req)
-            if self.path not in ("/api/attention", "/api/lens", "/api/matrix", "/api/headmap", "/api/neurons"):
+            if self.path not in ("/api/attention", "/api/lens", "/api/matrix", "/api/headmap", "/api/neurons",
+                                 "/api/chunks"):
                 return self.send_json({"error": "not found"}, 404)
             b = self.models.get(req["model"])
             ids, off = [int(i) for i in req["ids"]], views.parse_heads(req.get("ablate"), b)
@@ -127,6 +128,9 @@ class Handler(BaseHTTPRequestHandler):
                     start, matrix, outside = views.attention_matrix(b, ids, int(req["layer"]), int(req["head"]),
                                                                     int(req["start"]), int(req["end"]))
                     return self.send_json({"start": start, "matrix": matrix, "outside": outside})
+                if self.path == "/api/chunks":
+                    offset, p, starts = views.chunk_map(b, ids)
+                    return self.send_json({"offset": offset, "p": p, "starts": starts})
                 if self.path == "/api/neurons":
                     start, active, index, acts = views.neuron_map(b, ids, int(req["layer"]),
                                                                   int(req["start"]), int(req["end"]))
