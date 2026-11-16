@@ -24,8 +24,11 @@ A Backend is like a type class instance for one loaded model. `suzunaan/backend.
 | Optional | `trace` with `"resid"`, and `unembed`                         | Logit lens                                |
 | Optional | `trace` with `"mlp"`                                          | Neurons                                   |
 | Optional | `ablated`                                                     | "Switch off heads"                        |
+| Optional | `decoder`                                                     | Fast generation (a cache between steps)   |
 
 `capabilities` names the optional parts that the backend has. The page shows only those views.
+
+`decoder()` is not a capability, because no view needs it. It returns a `Decoder` for one generation, which keeps a cache (keys and values, a recurrent state) and runs only the new ids at each step. `sample()` uses it while the ids fit in the context, and `logits()` on the last `context` ids after that. `tests/toy.py` has an example.
 
 `trace(ids, want, visit)` runs one forward pass and calls `visit(kind, layer, tensor)` for each layer. The views in `suzunaan/views.py` compute everything else from these calls. A new architecture only has to say where its hook points are. `suzunaan/hooks.py` helps with this: it removes hooks safely, numbers the runs of a looped block, recomputes Llama/Qwen attention weights (RoPE, GQA, QK-norm, sliding window), and zeroes heads.
 
