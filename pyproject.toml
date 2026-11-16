@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "suzunaan"
+version = "0.1.0"
+description = "A browser playground for small language models: write, compare and look inside"
+requires-python = ">=3.11"
+dependencies = ["torch"]
+
+[project.scripts]
+suzunaan = "suzunaan.__main__:main"
+
+[tool.setuptools]
+packages = ["suzunaan"]
+
+[tool.setuptools.package-data]
+suzunaan = ["page.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests", "."]

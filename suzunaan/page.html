@@ -1,0 +1,846 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>suzunaan</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --text: #1d1d1f; --muted: #6b6b70; --border: #dedcd6;
+    --accent: #3b5bdb; --accent-text: #ffffff; --hot: #f08c00; --attn: #3b5bdb; --neg: #e8590c; --error: #c92a2a;
+    --req: #eef1fb; --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151517; --panel: #1f1f23; --text: #ececee; --muted: #9a9aa2; --border: #34343a;
+      --accent: #7b93f5; --accent-text: #0f0f12; --hot: #ffa94d; --attn: #7b93f5; --neg: #ff922b; --error: #ff8787;
+      --req: #262a3a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: baseline; gap: 12px; padding: 14px 20px 0; }
+  header h1 { font-size: 17px; margin: 0; }
+  header .device { color: var(--muted); font-size: 13px; }
+  main { padding: 12px 20px 40px; max-width: 1400px; margin: 0 auto; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+  .tabs button { border: 1px solid var(--border); background: transparent; color: var(--text);
+                 padding: 5px 14px; border-radius: 999px; cursor: pointer; font: inherit; }
+  .tabs button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 10px; }
+  label { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  select, input[type=text], input[type=number], textarea {
+    font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; }
+  select { max-width: 340px; }
+  select option:disabled { color: var(--muted); }
+  input[type=number] { width: 80px; }
+  textarea { width: 100%; min-height: 70px; resize: vertical; }
+  .grow { flex: 1; min-width: 220px; }
+  .grow input { width: 100%; }
+  .field { margin-bottom: 8px; }
+  .field .hint { margin-top: 2px; }
+  .features { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .features label { color: var(--text); font-size: 14px; }
+  .actions { display: flex; gap: 8px; align-items: center; }
+  .btn { font: inherit; border-radius: 6px; padding: 6px 16px; cursor: pointer;
+         border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text); }
+  .btn.ghost { background: transparent; color: var(--text); border-color: var(--border); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .hidden { display: none !important; }
+
+  #cards { display: grid; gap: 14px; margin-top: 14px; grid-template-columns: 1fr; }
+  #cards.two { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 800px) { #cards.two { grid-template-columns: 1fr; } }
+  .card { min-width: 0; }
+  .card-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-bottom: 8px; }
+  .card-head .name { font-weight: 600; font-family: var(--mono); font-size: 13px; word-break: break-all; }
+  .card-head .meta, .card-head .status { color: var(--muted); font-size: 12px; }
+  .card-head .status { margin-left: auto; }
+  .error { color: var(--error); font-size: 13px; white-space: pre-wrap; }
+  .request { background: var(--req); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  .tokens { white-space: pre-wrap; word-wrap: break-word; }
+  .tokens span { cursor: pointer; border-radius: 3px; }
+  .tokens span.prompt { color: var(--muted); }
+  .tokens span.special { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+  /* Token view: every token boxed, and coloured by how unlikely it was. */
+  .tokens-view .tokens span { border: 1px solid var(--border); margin: 0 1px; padding: 0 1px;
+    font-family: var(--mono); font-size: 13px; line-height: 2;
+    background: color-mix(in oklab, var(--hot) calc(var(--u, 0) * 75%), transparent); }
+  .tokens-view .tokens span.prompt { border-style: dashed; background: transparent; }
+
+  /* Attention: colour by the chosen head's weight from the clicked token. */
+  .card.attn-on .tokens span { background: color-mix(in oklab, var(--attn) calc(var(--w, 0) * 90%), transparent); }
+  .card.attn-on .tokens span.from { outline: 2px solid var(--attn); outline-offset: 1px; }
+  .card.attn-on .tokens span.out { opacity: .35; }
+
+  .attn { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+  .attn-title { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; font-size: 13px; }
+  .attn-title .btn { padding: 2px 10px; font-size: 12px; margin-left: auto; }
+  .grid { display: grid; gap: 3px; font-family: var(--mono); font-size: 11px; overflow-x: auto; }
+  .grid .lab { color: var(--muted); display: flex; align-items: center; justify-content: center; }
+  .grid button { font: inherit; border: 1px solid var(--border); border-radius: 4px; padding: 2px 3px;
+    color: var(--text); cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden;
+    background: color-mix(in oklab, var(--attn) calc(var(--w, 0) * 60%), var(--panel)); min-width: 0; }
+  .grid button.on { outline: 2px solid var(--accent); }
+  .top-list { font-family: var(--mono); font-size: 12px; margin-top: 8px; color: var(--muted); }
+
+  /* Chat: your messages on the right, each model's reply on the left. */
+  #chat { margin-top: 14px; }
+  #turns { display: flex; flex-direction: column; gap: 14px; }
+  #turns:empty::before { content: "Ask the chat model something below. Replies stream in; hover or click tokens as usual.";
+    color: var(--muted); font-size: 14px; text-align: center; padding: 30px 0; }
+  .turn { display: flex; flex-direction: column; gap: 8px; }
+  .bubble.user { align-self: flex-end; max-width: 75%; background: var(--accent); color: var(--accent-text);
+    border-radius: 14px 14px 4px 14px; padding: 8px 12px; white-space: pre-wrap; word-wrap: break-word; }
+  .bubble.user .ctx { display: block; margin-top: 6px; font-size: 13px; opacity: .8; }
+  .replies { display: grid; gap: 10px; grid-template-columns: minmax(0, 85%); }
+  .replies.two { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 800px) { .replies.two { grid-template-columns: 1fr; } }
+  .bubble.bot { border-radius: 14px 14px 14px 4px; padding: 10px 12px; }
+  .bubble.bot .card-head { margin-bottom: 4px; }
+  .bubble .request { display: none; }
+  .bubble.show-prompt .request { display: block; }
+  .link { background: none; border: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; padding: 0; }
+  .composer { position: sticky; bottom: 12px; margin-top: 14px; box-shadow: 0 4px 20px rgba(0,0,0,.12); }
+  .composer #question { min-height: 44px; }
+  .composer details { margin: 6px 0; font-size: 13px; color: var(--muted); }
+  .composer details .body { margin-top: 6px; }
+  .composer .actions { justify-content: flex-end; }
+
+  /* Visualisations: one panel under a card's text. Colours: one hue (--attn), light to dark. */
+  .vizbar { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; }
+  .vizbar .link.on { text-decoration: underline; text-underline-offset: 3px; }
+  .viz { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 10px; overflow-x: auto; }
+  .viz h4 { font-size: 13px; font-weight: 600; margin: 0 0 2px; }
+  .viz .sub { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+  .viz svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .viz svg text { fill: var(--muted); font: 10px var(--mono); }
+  .viz svg .grid { stroke: var(--border); stroke-width: 1; }
+  .viz svg .line { fill: none; stroke: var(--attn); stroke-width: 2; stroke-linejoin: round; }
+  .viz svg .cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+  .viz svg .dot { fill: var(--attn); stroke: var(--panel); stroke-width: 2; }
+  .lens { border-collapse: separate; border-spacing: 2px; font: 11px var(--mono); }
+  .lens th { color: var(--muted); font-weight: normal; padding: 1px 3px; white-space: nowrap; }
+  .lens th.row { text-align: right; }
+  .lens td { padding: 1px 3px; white-space: nowrap; max-width: 64px; overflow: hidden; text-overflow: ellipsis;
+    border-radius: 3px; background: color-mix(in oklab, var(--attn) calc(var(--p, 0) * 80%), transparent); }
+  .lens td.hit { outline: 1.5px solid var(--text); outline-offset: -1.5px; }
+  .pickers { display: flex; gap: 12px; align-items: center; margin-bottom: 6px; }
+  .viz canvas { display: block; image-rendering: pixelated; cursor: crosshair; }
+  .hm { display: flex; flex-wrap: wrap; gap: 14px 22px; }
+  .hm .g { display: grid; gap: 2px; font: 10px var(--mono); }
+  .hm .g .lab { color: var(--muted); display: flex; align-items: center; justify-content: center; }
+  .hm .g button { width: 26px; height: 18px; padding: 0; border: 1px solid var(--border); border-radius: 3px;
+    font: 9px var(--mono); color: var(--text); cursor: pointer;
+    background: color-mix(in oklab, var(--attn) calc(var(--w, 0) * 85%), var(--panel)); }
+  .hm .g button:disabled { cursor: default; opacity: .4; }
+
+  #tip { position: fixed; z-index: 10; pointer-events: none; background: var(--panel); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font: 12px/1.5 var(--mono);
+    box-shadow: 0 4px 16px rgba(0,0,0,.18); min-width: 180px; }
+  #tip .bar { height: 4px; background: var(--hot); border-radius: 2px; margin-top: 1px; }
+  #tip .alt { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">suzunaan</h1>
+  <span class="device" id="device"></span>
+</header>
+<main>
+  <div class="panel">
+    <div class="tabs" id="tabs"></div>
+
+    <div class="row">
+      <label>Model <select id="modelA"></select></label>
+      <label><input type="checkbox" id="compare"> Compare with</label>
+      <label id="modelB-wrap" class="hidden"><select id="modelB"></select></label>
+    </div>
+
+    <div id="inputs"></div>
+    <div class="row hidden" id="chatTools"><button class="btn ghost" id="newChat">New chat</button></div>
+
+    <div class="row" style="margin-top:10px">
+      <label>Temperature <input type="range" id="temp" min="0" max="1.5" step="0.05" value="0.8">
+        <span id="tempVal">0.80</span></label>
+      <label title="Keep only the k most likely tokens (0: all of them)">Top-k
+        <input type="number" id="topK" value="0" min="0"></label>
+      <label title="Keep the most likely tokens that make up this much probability (1: all of them)">Top-p
+        <input type="number" id="topP" value="1" min="0.01" max="1" step="0.05"></label>
+      <label title="Above 1, tokens already in the text become less likely (1: off)">Repetition penalty
+        <input type="number" id="repPen" value="1" min="0.5" max="2" step="0.05"></label>
+    </div>
+    <div class="row">
+      <label>Max tokens <input type="number" id="maxTokens" value="300" min="1" max="2000"></label>
+      <label>Seed <input type="number" id="seed" value="0"></label>
+      <label title="Run the same request this many times, each with a random seed (not in a chat)">Samples
+        <input type="number" id="samples" value="1" min="1" max="8"></label>
+      <button class="btn ghost" id="dice" title="A random seed">Random seed</button>
+      <label><input type="checkbox" id="tokenView"> Show tokens</label>
+    </div>
+    <div class="row">
+      <label class="grow" title="Their output is set to 0. With Compare and the same model twice, the second runs normally.">
+        Switch off heads in the first model
+        <input type="text" id="ablate" placeholder="e.g. L6H10, L7H5 (or shift-click heads in a head map)"></label>
+    </div>
+    <div class="actions" id="genActions">
+      <button class="btn" id="go">Generate</button>
+      <button class="btn ghost" id="stop" disabled>Stop</button>
+      <span class="hint">Cmd/Ctrl + Enter to generate. Hover a token for its probability; click one to see attention.</span>
+    </div>
+  </div>
+
+  <div id="cards"></div>
+  <div id="chat" class="hidden">
+    <div id="turns"></div>
+    <div class="panel composer">
+      <textarea id="question" placeholder="Ask something. Enter to send, Shift+Enter for a new line."></textarea>
+      <details id="turnFields" class="hidden"><summary>More for this message</summary><div class="body"></div></details>
+      <div class="actions">
+        <button class="btn ghost" id="stopChat" disabled>Stop</button>
+        <button class="btn" id="send">Send</button>
+      </div>
+    </div>
+  </div>
+</main>
+<div id="tip" class="hidden"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let models = [], modes = [], mode = null, running = [];
+const cardData = new Map();   // card element -> its tokens, ids and attention state
+const modeOf = id => modes.find(m => m.id === id);
+
+// Whitespace made visible, for short labels.
+const vis = s => s.replace(/\n/g, "↵").replace(/ /g, "␣");
+const fmtParams = n => n >= 1e9 ? (n / 1e9).toFixed(2) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : (n / 1e3).toFixed(0) + "k";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+async function init() {
+  const res = await (await fetch("/api/models")).json();
+  models = res.models; modes = res.modes;
+  document.title = $("title").textContent = res.title;
+  $("device").textContent = `${models.length} models, on ${res.device}`;
+  $("tabs").innerHTML = modes.map(m => `<button data-mode="${esc(m.id)}">${esc(m.label)}</button>`).join("");
+  $("inputs").innerHTML = modes.map(m =>
+    `<div class="mode-in hidden" data-mode="${esc(m.id)}">${m.fields.map(fieldHTML).join("")}</div>`).join("");
+  const groups = [...new Set(models.map(m => m.group))];
+  for (const sel of [$("modelA"), $("modelB")]) {
+    for (const group of groups) {
+      const og = document.createElement("optgroup");
+      og.label = group;
+      for (const m of models.filter(m => m.group === group)) og.append(new Option(m.id, m.id));
+      sel.append(og);
+    }
+  }
+  setMode(modes[0].id);
+}
+
+// One input from a Field: {name, label, type, default, options, hint}.
+function fieldHTML(f) {
+  const hint = f.hint ? `<div class="hint">${esc(f.hint)}</div>` : "";
+  const data = `data-field="${esc(f.name)}" data-type="${f.type}"`;
+  if (f.type === "textarea")
+    return `<div class="field"><textarea ${data} placeholder="${esc(f.label)}" style="min-height:${f.name === "text" ? 70 : 40}px">${esc(f.default ?? "")}</textarea>${hint}</div>`;
+  if (f.type === "check")
+    return `<div class="field"><label><input type="checkbox" ${data} ${f.default ? "checked" : ""}> ${esc(f.label)}</label>${hint}</div>`;
+  if (f.type === "checks")
+    return `<div class="field features" ${data}><span class="hint">${esc(f.label)}:</span>${f.options.map(o =>
+      `<label><input type="checkbox" value="${esc(o)}" ${(f.default || []).includes(o) ? "checked" : ""}> ${esc(o)}</label>`).join("")}${hint}</div>`;
+  return `<div class="field row"><label class="grow">${esc(f.label)} <input type="text" ${data} value="${esc(f.default ?? "")}"></label>${hint}</div>`;
+}
+
+// {name: value} from the inputs in one element.
+function readFields(root) {
+  const out = {};
+  for (const el of root.querySelectorAll("[data-field]")) {
+    const t = el.dataset.type;
+    out[el.dataset.field] = t === "check" ? el.checked
+      : t === "checks" ? [...el.querySelectorAll("input:checked")].map(i => i.value) : el.value;
+  }
+  return out;
+}
+
+// The first model (in catalogue order) made for this mode (its first mode), else the
+// first that can do it.
+function pick(modeId, not) {
+  const ok = models.filter(m => m.modes.includes(modeId) && m.id !== not);
+  return (ok.find(m => m.modes[0] === modeId) || ok[0] || models[0] || {}).id;
+}
+
+function setMode(id) {
+  mode = modeOf(id);
+  const chat = mode.kind === "chat";
+  for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.mode === id);
+  for (const el of $("inputs").children) el.classList.toggle("hidden", el.dataset.mode !== id);
+  for (const el of ["cards", "genActions"]) $(el).classList.toggle("hidden", chat);
+  $("chat").classList.toggle("hidden", !chat);
+  $("chatTools").classList.toggle("hidden", !chat);
+  $("turnFields").classList.toggle("hidden", !chat || !mode.turn_fields.length);
+  $("turnFields").querySelector(".body").innerHTML = mode.turn_fields.map(fieldHTML).join("");
+  for (const sel of [$("modelA"), $("modelB")])
+    for (const o of sel.options) o.disabled = !models.find(m => m.id === o.value).modes.includes(id);
+  $("modelA").value = pick(id);
+  $("modelB").value = pick(id, $("modelA").value);
+  clearChat();
+}
+
+$("tabs").onclick = e => { if (e.target.dataset.mode) setMode(e.target.dataset.mode); };
+$("compare").onchange = () => $("modelB-wrap").classList.toggle("hidden", !$("compare").checked);
+$("temp").oninput = () => $("tempVal").textContent = (+$("temp").value).toFixed(2);
+$("dice").onclick = () => $("seed").value = Math.floor(Math.random() * 1e6);
+$("tokenView").onchange = () => {
+  document.body.classList.toggle("tokens-view", $("tokenView").checked);
+  for (const s of document.querySelectorAll(".tokens span")) showPiece(s);
+};
+$("go").onclick = generate;
+$("stop").onclick = $("stopChat").onclick = () => { stopped = true; running.forEach(c => c.abort()); };
+$("send").onclick = send;
+$("newChat").onclick = () => { if (!running.length) clearChat(); };
+function clearChat() {
+  for (const el of $("turns").querySelectorAll(".card")) cardData.delete(el);
+  $("turns").innerHTML = "";
+  turns = [];
+}
+$("question").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); send(); }
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) mode.kind === "chat" ? send() : generate();
+  if (e.key === "Escape") document.querySelectorAll(".card").forEach(clearAttention);
+});
+
+// ---------- ablation ----------
+// "L6H10, l7 h5, 7.9" -> [[6, 10], [7, 5], [7, 9]]
+function parseHeads(text) {
+  return [...text.matchAll(/L?\s*(\d+)\s*[Hh.:\s]\s*(\d+)/g)].map(m => [+m[1], +m[2]]);
+}
+const headName = ([l, h]) => `L${l}H${h}`;
+function toggleHead(l, h) {
+  const heads = parseHeads($("ablate").value).filter(([a, b]) => !(a === l && b === h));
+  if (heads.length === parseHeads($("ablate").value).length) heads.push([l, h]);
+  $("ablate").value = heads.map(headName).join(", ");
+}
+
+// ---------- generating ----------
+function request() {
+  return {
+    mode: mode.id, fields: readFields(document.querySelector(`.mode-in[data-mode="${mode.id}"]`)),
+    temperature: +$("temp").value, top_k: +$("topK").value, top_p: +$("topP").value,
+    repetition_penalty: +$("repPen").value, max_tokens: +$("maxTokens").value, seed: +$("seed").value,
+    ablate: parseHeads($("ablate").value),
+  };
+}
+
+// With Samples above 1: the same request with that many random seeds, one after
+// another (each model's card for a seed side by side). Stop ends the whole series.
+let stopped = false, generating = false;
+async function generate() {
+  if (running.length || generating) return;
+  const names = [$("modelA").value];
+  if ($("compare").checked) names.push($("modelB").value);
+  const n = Math.max(1, Math.min(8, Math.floor(+$("samples").value) || 1));
+  const cards = $("cards");
+  for (const el of cards.querySelectorAll(".card")) cardData.delete(el);
+  cards.innerHTML = "";
+  cards.classList.toggle("two", names.length === 2);
+  const req = request();
+  const seeds = n === 1 ? [req.seed] : Array.from({ length: n }, () => Math.floor(Math.random() * 1e6));
+  stopped = false; generating = true;
+  try {
+    for (const seed of seeds) {
+      if (stopped) break;
+      const label = n > 1 ? `  seed ${seed}` : "";
+      await Promise.all(names.map((name, i) =>
+        run(newCard(name, cards, label), { ...req, model: name, seed, ablate: i === 0 ? req.ablate : [] })));
+    }
+  } finally {
+    generating = false;
+  }
+}
+
+const VIZ = [["conf", "Confidence", null], ["lens", "Logit lens", "lens"], ["matrix", "Attention matrix", "attention"],
+             ["heads", "Head map", "attention"], ["neurons", "Neurons", "neurons"]];
+
+function newCard(model, parent = $("cards"), label = "") {
+  const el = document.createElement("div");
+  el.className = "panel card";
+  el.innerHTML = `<div class="card-head"><span class="name"></span><span class="meta"></span>
+    <span class="status">starting…</span></div><div class="request hidden tokens"></div>
+    <div class="answer tokens"></div><div class="attn hidden"></div>
+    <div class="vizbar">${VIZ.map(([k, name, cap]) =>
+      `<button class="link ${cap ? "hidden" : ""}" data-viz="${k}" data-cap="${cap || ""}">${name}</button>`).join("")}</div>
+    <div class="viz hidden"></div>`;
+  el.querySelector(".name").textContent = model + label;
+  parent.append(el);
+  const card = { el, model, ids: [], tokens: [], head: null, caps: [] };
+  cardData.set(el, card);
+  el.querySelector(".request").onclick = el.querySelector(".answer").onclick = e => clickToken(card, e);
+  el.querySelector(".vizbar").onclick = e => { if (e.target.dataset.viz) showViz(card, e.target.dataset.viz); };
+  return card;
+}
+
+async function run(card, req) {
+  const ctrl = new AbortController();
+  running.push(ctrl);
+  setRunning(true);
+  const status = card.el.querySelector(".status");
+  const t0 = performance.now();
+  let n = 0;
+  try {
+    const res = await fetch("/api/generate", { method: "POST", body: JSON.stringify(req), signal: ctrl.signal });
+    if (!res.ok) throw new Error((await res.json()).error);
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const msg = JSON.parse(buf.slice(0, nl));
+        buf = buf.slice(nl + 1);
+        if (msg.type === "start") {
+          Object.assign(card, { layers: msg.layers, heads: msg.heads, vocab: msg.vocab, caps: msg.capabilities,
+                                ablate: msg.ablate || [] });
+          let meta = `${fmtParams(msg.params)} params, ${msg.shape}`;
+          if (card.ablate.length) meta += `, heads off: ${card.ablate.map(headName).join(" ")}`;
+          card.el.querySelector(".meta").textContent = meta;
+          for (const b of card.el.querySelectorAll(".vizbar button"))
+            b.classList.toggle("hidden", !!b.dataset.cap && !card.caps.includes(b.dataset.cap));
+          const show = modeOf(req.mode).show_request;
+          card.el.querySelector(".request").classList.toggle("hidden", !show);
+          for (const t of msg.prompt_tokens) addToken(card, { ...t, prompt: true }, show);
+        } else if (msg.type === "token") {
+          n++;
+          addToken(card, msg, false);
+          status.textContent = `${n} tokens, ${(n / ((performance.now() - t0) / 1000)).toFixed(0)}/s`;
+        } else if (msg.type === "error") {
+          throw new Error(msg.error);
+        } else if (msg.type === "end") {
+          status.textContent = `${msg.tokens} tokens in ${msg.seconds}s, ` +
+            (msg.reason === "stop" ? "ended" : "hit max tokens");
+        }
+      }
+    }
+  } catch (e) {
+    if (e.name === "AbortError") status.textContent = `stopped after ${n} tokens`;
+    else { status.textContent = ""; card.el.insertAdjacentHTML("beforeend", `<div class="error"></div>`);
+           card.el.querySelector(".error").textContent = "Error: " + e.message; }
+  } finally {
+    running = running.filter(c => c !== ctrl);
+    if (!running.length) setRunning(false);
+  }
+}
+
+function setRunning(on) {
+  $("go").disabled = $("send").disabled = on;
+  $("stop").disabled = $("stopChat").disabled = !on;
+}
+
+// ---------- chat ----------
+// Each turn: {content, extra (turn fields), answers: {model: text}}. Every model keeps
+// its own history, so in Compare each one sees only its own earlier answers.
+let turns = [];
+
+function send() {
+  const content = $("question").value.trim();
+  if (running.length || !content) return;
+  const names = [$("modelA").value];
+  if ($("compare").checked) names.push($("modelB").value);
+  const extra = readFields($("turnFields"));
+  const turn = { content, extra, answers: {} };
+  const el = document.createElement("div");
+  el.className = "turn";
+  el.innerHTML = `<div class="bubble user"></div><div class="replies"></div>`;
+  const user = el.querySelector(".user");
+  user.textContent = content;
+  for (const v of Object.values(extra))
+    if (typeof v === "string" && v.trim())
+      user.append(Object.assign(document.createElement("span"), { className: "ctx", textContent: v.trim() }));
+  const replies = el.querySelector(".replies");
+  replies.classList.toggle("two", names.length === 2);
+  $("turns").append(el);
+  const base = request();
+  const remember = base.fields.remember !== false;
+  for (const [i, name] of names.entries()) {
+    const messages = (remember ? turns.filter(t => name in t.answers) : []).flatMap(t =>
+      [{ role: "user", content: t.content, ...t.extra }, { role: "assistant", content: t.answers[name] }]);
+    messages.push({ role: "user", content, ...extra });
+    const card = newCard(name, replies);
+    card.el.classList.add("bubble", "bot");
+    const btn = Object.assign(document.createElement("button"), { className: "link", textContent: "prompt" });
+    btn.title = "Show the full prompt sent to the model";
+    btn.onclick = () => card.el.classList.toggle("show-prompt");
+    card.el.querySelector(".card-head").append(btn);
+    run(card, { ...base, model: name, messages, ablate: i === 0 ? base.ablate : [] }).then(() => {
+      turn.answers[name] = card.tokens.filter(t => !t.prompt).map(t => t.text).join("").trim();
+    });
+  }
+  turns.push(turn);
+  $("question").value = "";
+  for (const t of $("turnFields").querySelectorAll("textarea, input[type=text]")) t.value = "";
+  el.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// One span per token. It holds both its piece (the token itself) and its text (the
+// characters it completes), and shows the one that fits the view.
+function addToken(card, t, inRequest) {
+  const s = document.createElement("span");
+  s.dataset.index = card.ids.length;
+  s.dataset.piece = t.special ? `⟨${t.piece}⟩` : t.piece.replace(/\n/g, "↵\n");
+  s.dataset.text = t.prompt || !t.special ? t.text : "";
+  s.className = [t.prompt ? "prompt" : "", t.special ? "special" : ""].join(" ").trim();
+  if (!t.prompt) s.style.setProperty("--u", (1 - t.p).toFixed(3));
+  showPiece(s);
+  card.ids.push(t.id);
+  card.tokens.push(t);
+  card.el.querySelector(inRequest ? ".request" : ".answer").append(s);
+}
+function showPiece(s) { s.textContent = $("tokenView").checked ? s.dataset.piece : s.dataset.text; }
+
+// ---------- probability tooltip ----------
+const tip = $("tip");
+let tipFor = null;
+document.addEventListener("mousemove", e => {
+  if (e.target.closest(".viz")) return;             // the charts show their own tooltips
+  const s = e.target.closest(".tokens span");
+  const card = s && s.closest(".card");
+  const t = card && cardData.get(card).tokens[+s.dataset.index];
+  if (!t || t.prompt) { tip.classList.add("hidden"); tipFor = null; return; }
+  if (s !== tipFor) fillTip(t);
+  tipFor = s;
+  tip.classList.remove("hidden");
+  const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8);
+  const y = e.clientY + 16 + tip.offsetHeight > innerHeight ? e.clientY - tip.offsetHeight - 10 : e.clientY + 16;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+});
+
+function fillTip(t) {
+  tip.innerHTML = `<div><b></b> p = ${t.p.toFixed(3)}</div><div class="alt"></div>`;
+  tip.querySelector("b").textContent = JSON.stringify(t.piece);
+  for (const [piece, q] of t.top) {
+    const name = document.createElement("div");
+    name.textContent = vis(piece);
+    const p = document.createElement("div");
+    p.textContent = q.toFixed(3);
+    const bar = document.createElement("div");
+    bar.className = "bar"; bar.style.width = (q * 100).toFixed(0) + "%";
+    name.append(bar);
+    tip.querySelector(".alt").append(name, p);
+  }
+}
+
+// ---------- attention ----------
+async function clickToken(card, e) {
+  const s = e.target.closest("span");
+  if (!s || running.length || !card.caps.includes("attention")) return;
+  const t = +s.dataset.index;
+  const res = await fetch("/api/attention", { method: "POST",
+    body: JSON.stringify({ model: card.model, ids: card.ids, t, ablate: card.ablate || [] }) });
+  const data = await res.json();
+  if (!res.ok) return alert(data.error);
+  card.attn = { t, ...data };
+  const L = data.weights.length, H = data.weights[0].length;
+  if (!card.head || card.head[0] >= L || card.head[1] >= H) card.head = [L - 1, 0];
+  showAttention(card);
+}
+
+function topOf(card, w, k) {
+  return w.map((x, j) => [x, card.attn.offset + j]).sort((a, b) => b[0] - a[0]).slice(0, k);
+}
+
+function showAttention(card) {
+  const { t, offset, weights } = card.attn;
+  const [L, H] = card.head;
+  card.el.classList.add("attn-on");
+  for (const s of card.el.querySelectorAll(".tokens span")) {
+    const i = +s.dataset.index;
+    const inView = i >= offset && i <= t;
+    s.classList.toggle("from", i === t);
+    s.classList.toggle("out", !inView);
+    s.style.setProperty("--w", inView ? weights[L][H][i - offset] : 0);
+  }
+  const panel = card.el.querySelector(".attn");
+  panel.classList.remove("hidden");
+  const piece = card.tokens[t].piece;
+  panel.innerHTML = `<div class="attn-title"><b></b><span class="hint">Each cell: the token that head looks at most, and its weight.</span>
+    <button class="btn ghost">Clear (Esc)</button></div><div class="grid"></div><div class="top-list"></div>`;
+  panel.querySelector("b").textContent = `Attention from ${JSON.stringify(piece)} (token ${t}), layer ${L} head ${H}`;
+  panel.querySelector("button").onclick = () => clearAttention(card.el);
+  const grid = panel.querySelector(".grid");
+  grid.style.gridTemplateColumns = `auto repeat(${weights[0].length}, minmax(64px, 1fr))`;
+  grid.append(Object.assign(document.createElement("div"), { className: "lab" }));
+  weights[0].forEach((_, h) => grid.append(Object.assign(document.createElement("div"), { className: "lab", textContent: "H" + h })));
+  weights.forEach((row, l) => {
+    grid.append(Object.assign(document.createElement("div"), { className: "lab", textContent: "L" + l }));
+    row.forEach((w, h) => {
+      const [[x, j]] = topOf(card, w, 1);
+      const b = document.createElement("button");
+      b.textContent = `${vis(card.tokens[j].piece).slice(0, 7)} ${x.toFixed(2).slice(1)}`;
+      b.title = `layer ${l} head ${h}: ${JSON.stringify(card.tokens[j].piece)} at ${x.toFixed(3)}`;
+      b.style.setProperty("--w", x);
+      b.classList.toggle("on", l === L && h === H);
+      b.onclick = () => { card.head = [l, h]; showAttention(card); };
+      grid.append(b);
+    });
+  });
+  panel.querySelector(".top-list").textContent = "Top 5: " + topOf(card, weights[L][H], 5)
+    .map(([x, j]) => `${JSON.stringify(card.tokens[j].piece)} (token ${j}) ${x.toFixed(3)}`).join("   ");
+}
+
+function clearAttention(el) {
+  el.classList.remove("attn-on");
+  el.querySelector(".attn").classList.add("hidden");
+  for (const s of el.querySelectorAll(".tokens span")) s.classList.remove("from", "out");
+}
+
+// ---------- visualisations ----------
+async function post(path, body) {
+  const res = await fetch(path, { method: "POST", body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const short = (piece, n = 8) => { const v = vis(piece); return v.length > n ? v.slice(0, n - 1) + "…" : v; };
+
+function showTip(html, e) {
+  tip.innerHTML = html;
+  tip.classList.remove("hidden");
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px";
+  tip.style.top = (e.clientY + 16 + tip.offsetHeight > innerHeight ? e.clientY - tip.offsetHeight - 10 : e.clientY + 16) + "px";
+}
+const hideTip = () => tip.classList.add("hidden");
+
+async function showViz(card, kind, opts = {}) {
+  if (running.length || !card.ids.length) return;
+  const panel = card.el.querySelector(".viz");
+  const bar = card.el.querySelector(".vizbar");
+  if (card.viz === kind && !opts.keep) {                         // clicking the open one closes it
+    card.viz = null; panel.classList.add("hidden");
+    for (const b of bar.children) b.classList.remove("on");
+    return;
+  }
+  card.viz = kind;
+  for (const b of bar.children) b.classList.toggle("on", b.dataset.viz === kind);
+  panel.classList.remove("hidden");
+  panel.innerHTML = `<div class="hint">working…</div>`;
+  try {
+    if (kind === "conf") confidence(card, panel);
+    else if (kind === "lens") await lens(card, panel);
+    else if (kind === "matrix") await matrix(card, panel, opts);
+    else if (kind === "neurons") await neurons(card, panel, opts);
+    else await headMap(card, panel);
+  } catch (e) {
+    panel.innerHTML = `<div class="error"></div>`;
+    panel.querySelector(".error").textContent = "Error: " + e.message;
+  }
+}
+
+// Two small charts, not one with two y-axes: probability (0-1) and entropy (nats)
+// are different measures. They share the x-axis: the generated tokens.
+function confidence(card, panel) {
+  const gen = card.tokens.map((t, i) => ({ ...t, i })).filter(t => !t.prompt);
+  if (!gen.length) { panel.innerHTML = `<div class="hint">No generated tokens yet.</div>`; return; }
+  const maxH = Math.max(1, Math.ceil(Math.max(...gen.map(t => t.H ?? 0))));
+  panel.innerHTML = `<h4>Probability of each chosen token</h4><div class="sub">1 = certain. Dips are guesses.</div>
+    <div class="c1"></div><h4 style="margin-top:12px">Uncertainty (entropy, nats)</h4>
+    <div class="sub">0 = one choice had all the probability; ${Math.log(card.vocab || 2).toFixed(1)} would be all
+    ${(card.vocab || 0).toLocaleString()} tokens alike.</div>
+    <div class="c2"></div>`;
+  const W = 640, H = 90, L = 34, R = 8, T = 6, B = 16;
+  const x = i => L + (gen.length === 1 ? (W - L - R) / 2 : i * (W - L - R) / (gen.length - 1));
+  const draw = (el, values, top, ticks) => {
+    const y = v => T + (1 - v / top) * (H - T - B);
+    const pts = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}">
+      ${ticks.map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>
+        <text x="${L - 6}" y="${y(v) + 3}" text-anchor="end">${v}</text>`).join("")}
+      <text x="${L}" y="${H - 3}">token 1</text><text x="${W - R}" y="${H - 3}" text-anchor="end">token ${values.length}</text>
+      <polyline class="line" points="${pts}"/>
+      <line class="cross" y1="${T}" y2="${H - B}" visibility="hidden"/><circle class="dot" r="4" visibility="hidden"/>
+      <rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent"/></svg>`;
+    return y;
+  };
+  const yP = draw(panel.querySelector(".c1"), gen.map(t => t.p), 1, [0, 0.5, 1]);
+  const yH = draw(panel.querySelector(".c2"), gen.map(t => t.H ?? 0), maxH, [0, maxH / 2, maxH]);
+  // One crosshair across both charts; the tooltip names the token and both values.
+  for (const el of [panel.querySelector(".c1"), panel.querySelector(".c2")]) {
+    const svg = el.querySelector("svg");
+    svg.querySelector("rect").onmousemove = e => {
+      const r = svg.getBoundingClientRect();
+      const px = (e.clientX - r.left) * W / r.width;
+      const i = Math.max(0, Math.min(gen.length - 1, Math.round((px - L) / ((W - L - R) / Math.max(1, gen.length - 1)))));
+      for (const [s2, y2, k2] of [[panel.querySelector(".c1 svg"), yP, "p"], [panel.querySelector(".c2 svg"), yH, "H"]]) {
+        const c = s2.querySelector(".cross"), d = s2.querySelector(".dot");
+        c.setAttribute("x1", x(i)); c.setAttribute("x2", x(i)); c.setAttribute("visibility", "visible");
+        d.setAttribute("cx", x(i)); d.setAttribute("cy", y2(gen[i][k2] ?? 0)); d.setAttribute("visibility", "visible");
+      }
+      const t = gen[i];
+      showTip(`<div><b>${esc(JSON.stringify(t.piece))}</b> (token ${i + 1})</div>
+        <div>p = ${t.p.toFixed(3)}</div><div>entropy = ${(t.H ?? 0).toFixed(2)} nats</div>`, e);
+    };
+    svg.querySelector("rect").onmouseleave = () => {
+      hideTip();
+      for (const s2 of panel.querySelectorAll("svg")) for (const m of s2.querySelectorAll(".cross, .dot")) m.setAttribute("visibility", "hidden");
+    };
+  }
+}
+
+async function lens(card, panel) {
+  const n = card.ids.length, start = Math.max(0, n - 40);
+  const data = await post("/api/lens", { model: card.model, ids: card.ids, start, end: n, ablate: card.ablate || [] });
+  const rows = data.rows, s = data.start, W = rows[0].top.length;
+  const name = i => i === 0 ? "embed" : i === rows.length - 1 ? `L${i - 1} = out` : `L${i - 1}`;
+  let html = `<h4>Logit lens: what each layer would predict next</h4>
+    <div class="sub">Each column is a token in the text; each row, the residual stream after that layer, read
+    through the final norm and output layer. Shade = its probability. Outlined: the token that really came next.</div>
+    <table class="lens"><tr><th class="row">input →</th>`;
+  for (let j = 0; j < W; j++) html += `<th title="token ${s + j}">${esc(short(card.tokens[s + j].piece))}</th>`;
+  html += "</tr>";
+  for (let i = rows.length - 1; i >= 0; i--) {
+    html += `<tr><th class="row">${name(i)}</th>`;
+    for (let j = 0; j < W; j++) {
+      const top = rows[i].top[j], p = rows[i].p[j], nx = rows[i].next[j];
+      const real = s + j + 1 < card.tokens.length ? card.tokens[s + j + 1].piece : null;
+      const title = `${name(i)}, after ${JSON.stringify(card.tokens[s + j].piece)}: ${JSON.stringify(top)} ${p.toFixed(3)}` +
+        (real === null ? "" : `\nthe real next token ${JSON.stringify(real)}: ${nx.toFixed(3)}`);
+      html += `<td class="${top === real ? "hit" : ""}" style="--p:${p}" title="${esc(title)}">${esc(short(top))}</td>`;
+    }
+    html += "</tr>";
+  }
+  panel.innerHTML = html + "</table>";
+}
+
+async function matrix(card, panel, opts) {
+  const L = card.layers || 1, H = card.heads || 1;
+  const [layer, head] = opts.head || card.head || [0, 0];
+  const n = card.ids.length, start = Math.max(0, n - 64);
+  const data = await post("/api/matrix", { model: card.model, ids: card.ids, layer, head, start, end: n, ablate: card.ablate || [] });
+  const off = (card.ablate || []).some(([a, b]) => a === layer && b === head);
+  const m = data.matrix, s = data.start, W = m.length, cell = Math.max(4, Math.min(14, Math.floor(620 / W)));
+  panel.innerHTML = `<h4>Attention matrix: layer ${layer} head ${head}${off ? " (switched off: this is where it would look; its output is 0)" : ""}</h4>
+    <div class="sub">Row: the token looking (the query). Column: the token it looks at. Shade = weight.
+    A line just below the diagonal is a previous-token head; a stripe off the diagonal on repeated text is an induction head.</div>
+    <div class="pickers"><label>Layer <select class="pl">${Array.from({ length: L }, (_, i) => `<option ${i === layer ? "selected" : ""}>${i}</option>`).join("")}</select></label>
+    <label>Head <select class="ph">${Array.from({ length: H }, (_, i) => `<option ${i === head ? "selected" : ""}>${i}</option>`).join("")}</select></label>
+    <span class="hint">last ${W} tokens</span></div><canvas></canvas>`;
+  const go = () => showViz(card, "matrix", { keep: true, head: [+panel.querySelector(".pl").value, +panel.querySelector(".ph").value] });
+  panel.querySelector(".pl").onchange = panel.querySelector(".ph").onchange = go;
+  const cv = panel.querySelector("canvas"), dpr = devicePixelRatio || 1;
+  cv.width = W * cell * dpr; cv.height = W * cell * dpr;
+  cv.style.width = W * cell + "px"; cv.style.height = W * cell + "px";
+  const g = cv.getContext("2d");
+  g.scale(dpr, dpr);
+  g.fillStyle = cssVar("--bg"); g.fillRect(0, 0, W * cell, W * cell);
+  g.fillStyle = cssVar("--attn");
+  for (let r = 0; r < W; r++) for (let c = 0; c <= r; c++) {
+    g.globalAlpha = Math.min(1, m[r][c] * 0.9 + (m[r][c] > 0 ? 0.04 : 0));
+    g.fillRect(c * cell, r * cell, cell - (cell > 6 ? 1 : 0), cell - (cell > 6 ? 1 : 0));
+  }
+  g.globalAlpha = 1;
+  cv.onmousemove = e => {
+    const rct = cv.getBoundingClientRect();
+    const r = Math.floor((e.clientY - rct.top) / cell), c = Math.floor((e.clientX - rct.left) / cell);
+    if (r < 0 || r >= W || c < 0 || c >= W) return hideTip();
+    const from = card.tokens[s + r].piece, to = card.tokens[s + c].piece;
+    showTip(`<div>from <b>${esc(JSON.stringify(from))}</b> (token ${s + r})</div>
+      <div>to <b>${esc(JSON.stringify(to))}</b> (token ${s + c})</div>
+      <div>${c > r ? "after it: not visible" : "weight " + m[r][c].toFixed(3)}</div>
+      ${data.outside[r] > 0.001 ? `<div>+${data.outside[r].toFixed(3)} to tokens before the window</div>` : ""}`, e);
+  };
+  cv.onmouseleave = hideTip;
+}
+
+async function headMap(card, panel) {
+  const data = await post("/api/headmap", { model: card.model, ids: card.ids, ablate: card.ablate || [] });
+  const isOff = (l, h) => (card.ablate || []).some(([a, b]) => a === l && b === h);
+  const L = data.prev.length, H = data.prev[0].length;
+  const part = (title, sub, grid) => {
+    let html = `<div><h4>${title}</h4><div class="sub">${sub}</div>
+      <div class="g" style="grid-template-columns: auto repeat(${H}, 26px)"><div class="lab"></div>`;
+    for (let h = 0; h < H; h++) html += `<div class="lab">H${h}</div>`;
+    for (let l = 0; l < L; l++) {
+      html += `<div class="lab">L${l}</div>`;
+      for (let h = 0; h < H; h++) {
+        const v = grid[l][h];
+        html += v === null ? `<button disabled>–</button>`
+          : `<button style="--w:${v}${isOff(l, h) ? ";outline:2px dashed var(--text);outline-offset:-2px" : ""}" data-l="${l}" data-h="${h}"
+              title="layer ${l} head ${h}: ${v.toFixed(3)}${isOff(l, h) ? " (switched off)" : ""}. Click for its attention matrix; shift-click to switch it off or on for the next run">${v.toFixed(2).replace(/^0/, "")}</button>`;
+      }
+    }
+    return html + "</div></div>";
+  };
+  panel.innerHTML = `<h4>Head map: what each head does on this text</h4>
+    <div class="sub">Mean attention weight, on the last ${card.ids.length - data.offset} tokens. Click a head to see its attention matrix;
+    shift-click to add it to (or remove it from) "Switch off heads" for the next run.${card.ablate?.length ? " Dashed: switched off in this card." : ""}</div>
+    <div class="hm">${part("Previous token", "to the token just before", data.prev)}
+    ${part("First token", "to the first token in view: the attention sink", data.first)}
+    ${part("Induction", data.repeats ? `on the ${data.repeats} tokens that repeat: to what followed the earlier copy` :
+      "no token repeats in view", data.induction)}</div>`;
+  panel.querySelector(".hm").onclick = e => {
+    const b = e.target.closest("button[data-l]");
+    if (!b) return;
+    if (e.shiftKey) { toggleHead(+b.dataset.l, +b.dataset.h); return; }
+    card.head = [+b.dataset.l, +b.dataset.h]; showViz(card, "matrix", { keep: true, head: card.head });
+  };
+}
+
+// Which feed-forward neurons fire on each token, in one layer. Only the ones with the
+// highest peak |activation| in view are drawn. Blue: positive; orange: negative (SwiGLU).
+async function neurons(card, panel, opts) {
+  const L = card.layers || 1, layer = Math.min(L - 1, opts.layer ?? card.neuronLayer ?? 0);
+  card.neuronLayer = layer;
+  const n = card.ids.length, start = Math.max(0, n - 64);
+  const data = await post("/api/neurons", { model: card.model, ids: card.ids, layer, start, end: n, ablate: card.ablate || [] });
+  const a = data.acts, s = data.start, K = a.length, W = a[0].length, cell = Math.max(4, Math.min(14, Math.floor(620 / W)));
+  const peakOf = row => Math.max(...row.map(Math.abs));
+  const peak = Math.max(...a.map(peakOf), 1e-6);
+  const anyNeg = a.some(row => row.some(v => v < 0));
+  panel.innerHTML = `<h4>Neurons: layer ${layer}</h4>
+    <div class="sub">Row: a feed-forward neuron (the ${K} with the highest peak on this text, strongest first): its
+    activation going into the layer's output projection. Column: a token. Shade = |activation|, up to ${peak.toFixed(2)}${anyNeg ?
+    "; blue positive, orange negative" : ""}. Share of neurons with |activation| above 0.1, by layer:
+    ${data.active.map((v, i) => `L${i} ${(v * 100).toFixed(1)}%`).join(", ")}.</div>
+    <div class="pickers"><label>Layer <select class="pl">${Array.from({ length: L }, (_, i) => `<option ${i === layer ? "selected" : ""}>${i}</option>`).join("")}</select></label>
+    <span class="hint">last ${W} tokens</span></div><canvas></canvas>`;
+  panel.querySelector(".pl").onchange = () => showViz(card, "neurons", { keep: true, layer: +panel.querySelector(".pl").value });
+  const cv = panel.querySelector("canvas"), dpr = devicePixelRatio || 1, w = W * cell, h = K * cell;
+  cv.width = w * dpr; cv.height = h * dpr;
+  cv.style.width = w + "px"; cv.style.height = h + "px";
+  const g = cv.getContext("2d");
+  g.scale(dpr, dpr);
+  g.fillStyle = cssVar("--bg"); g.fillRect(0, 0, w, h);
+  const pos = cssVar("--attn"), neg = cssVar("--neg");
+  const order = a.map((_, k) => k).sort((x, y) => peakOf(a[y]) - peakOf(a[x]));
+  order.forEach((k, r) => {
+    for (let c = 0; c < W; c++) {
+      if (a[k][c] === 0) continue;
+      g.fillStyle = a[k][c] > 0 ? pos : neg;
+      g.globalAlpha = Math.min(1, Math.abs(a[k][c]) / peak);
+      g.fillRect(c * cell, r * cell, cell - (cell > 6 ? 1 : 0), cell - (cell > 6 ? 1 : 0));
+    }
+  });
+  g.globalAlpha = 1;
+  cv.onmousemove = e => {
+    const rct = cv.getBoundingClientRect();
+    const r = Math.floor((e.clientY - rct.top) / cell), c = Math.floor((e.clientX - rct.left) / cell);
+    if (r < 0 || r >= K || c < 0 || c >= W) return hideTip();
+    const k = order[r];
+    showTip(`<div>layer ${layer} neuron <b>${data.index[k]}</b></div>
+      <div>on <b>${esc(JSON.stringify(card.tokens[s + c].piece))}</b> (token ${s + c})</div>
+      <div>activation ${a[k][c].toFixed(3)}</div>`, e);
+  };
+  cv.onmouseleave = hideTip;
+}
+
+init();
+</script>
+</body>
+</html>
