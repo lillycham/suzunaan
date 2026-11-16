@@ -60,6 +60,7 @@
   .card-head .name { font-weight: 600; font-family: var(--mono); font-size: 13px; word-break: break-all; }
   .card-head .meta, .card-head .status { color: var(--muted); font-size: 12px; }
   .card-head .status { margin-left: auto; }
+  .exports { margin-left: auto; display: flex; gap: 8px; align-items: baseline; }
   .error { color: var(--error); font-size: 13px; white-space: pre-wrap; }
   .request { background: var(--req); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
   .tokens { white-space: pre-wrap; word-wrap: break-word; }
@@ -174,7 +175,9 @@
     </div>
 
     <div id="inputs"></div>
-    <div class="row hidden" id="chatTools"><button class="btn ghost" id="newChat">New chat</button></div>
+    <div class="row hidden" id="chatTools"><button class="btn ghost" id="newChat">New chat</button>
+      <span class="exports hint">Export chat <button class="link" data-export="md">Markdown</button>
+        <button class="link" data-export="json">JSON</button></span></div>
 
     <div class="row" style="margin-top:10px">
       <label>Temperature <input type="range" id="temp" min="0" max="1.5" step="0.05" value="0.8">
@@ -203,6 +206,8 @@
       <button class="btn" id="go">Generate</button>
       <button class="btn ghost" id="stop" disabled>Stop</button>
       <span class="hint">Cmd/Ctrl + Enter to generate. Hover a token for its probability; click one to see attention.</span>
+      <span class="exports hint">Export <button class="link" data-export="md">Markdown</button>
+        <button class="link" data-export="json">JSON</button></span>
     </div>
   </div>
 
@@ -403,6 +408,7 @@ async function run(card, req) {
   const status = card.el.querySelector(".status");
   const t0 = performance.now();
   let n = 0;
+  card.req = req;
   try {
     const res = await fetch("/api/generate", { method: "POST", body: JSON.stringify(req), signal: ctrl.signal });
     if (!res.ok) throw new Error((await res.json()).error);
@@ -418,7 +424,7 @@ async function run(card, req) {
         buf = buf.slice(nl + 1);
         if (msg.type === "start") {
           Object.assign(card, { layers: msg.layers, heads: msg.heads, vocab: msg.vocab, caps: msg.capabilities,
-                                ablate: msg.ablate || [] });
+                                ablate: msg.ablate || [], params: msg.params, shape: msg.shape });
           let meta = `${fmtParams(msg.params)} params, ${msg.shape}`;
           if (card.ablate.length) meta += `, heads off: ${card.ablate.map(headName).join(" ")}`;
           card.el.querySelector(".meta").textContent = meta;
@@ -434,12 +440,14 @@ async function run(card, req) {
         } else if (msg.type === "error") {
           throw new Error(msg.error);
         } else if (msg.type === "end") {
+          card.end = { reason: msg.reason, tokens: msg.tokens, seconds: msg.seconds };
           status.textContent = `${msg.tokens} tokens in ${msg.seconds}s, ` +
             (msg.reason === "stop" ? "ended" : "hit max tokens");
         }
       }
     }
   } catch (e) {
+    card.end = e.name === "AbortError" ? { reason: "stopped", tokens: n } : { reason: "error", tokens: n, error: e.message };
     if (e.name === "AbortError") status.textContent = `stopped after ${n} tokens`;
     else { status.textContent = ""; card.el.insertAdjacentHTML("beforeend", `<div class="error"></div>`);
            card.el.querySelector(".error").textContent = "Error: " + e.message; }
@@ -676,6 +684,91 @@ function clearAttention(el, card = cardData.get(el)) {
   el.querySelector(".attn").classList.add("hidden");
   for (const s of el.querySelectorAll(".tokens span")) s.classList.remove("from", "out", "target");
   if (card) card.target = null;
+}
+
+// ---------- export ----------
+// The chat or the Text cards as Markdown (to read) or JSON (everything: each reply's
+// settings, its prompt as the model got it, and every generated token with p and H).
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-export]");
+  if (b && !running.length && !generating) exportAs(b.dataset.export);
+});
+
+// The text of the prompt or the output; plain leaves out special tokens (a chat role, end of text).
+const textOf = (card, prompt, plain = false) =>
+  card.tokens.filter(t => !!t.prompt === prompt && !(plain && t.special)).map(t => t.text).join("");
+const settingsOf = card => {
+  const { temperature, top_k, top_p, repetition_penalty, max_tokens, seed } = card.req || {};
+  return { temperature, top_k, top_p, repetition_penalty, max_tokens, seed };
+};
+
+function cardRecord(card) {
+  return {
+    model: card.model, params: card.params, shape: card.shape, settings: settingsOf(card), heads_off: card.ablate || [],
+    fields: card.req?.fields, prompt: textOf(card, true), output: textOf(card, false), end: card.end || null,
+    tokens: card.tokens.filter(t => !t.prompt).map(({ id, piece, text, special, p, H }) => ({ id, piece, text, special, p, H })),
+  };
+}
+
+function exportData() {
+  const head = { suzunaan: 1, title: document.title, exported: new Date().toISOString(), mode: mode.id };
+  if (mode.kind === "chat")
+    return { ...head, turns: turns.map(t => ({ user: t.content, extra: t.extra,
+      replies: t.cards.map(c => ({ ...cardRecord(c), kept: t.chosen[c.model] === c })) })) };
+  return { ...head, cards: [...$("cards").querySelectorAll(".card")].map(el => cardRecord(cardData.get(el))) };
+}
+
+function settingsLine(card) {
+  const s = settingsOf(card);
+  let line = `temperature ${s.temperature}, top-k ${s.top_k}, top-p ${s.top_p}, repetition penalty ${s.repetition_penalty}, seed ${s.seed}`;
+  if (card.ablate?.length) line += `, heads off: ${card.ablate.map(headName).join(" ")}`;
+  return line;
+}
+const modelLine = card => `${card.model}` + (card.shape ? ` (${fmtParams(card.params)} params, ${card.shape})` : "");
+const endNote = r => !r.end || r.end.reason === "stop" ? [] :
+  [r.end.reason === "length" ? "hit max tokens" : r.end.reason + (r.end.error ? ": " + r.end.error : "")];
+const notes = list => list.length ? ` (${list.join(", ")})` : "";
+
+function toMarkdown(data) {
+  const out = [`# ${data.title}: ${modeOf(data.mode).label}`, "", `Exported ${new Date(data.exported).toLocaleString()}.`, ""];
+  if (data.turns) {
+    // Each model, with the settings of its first reply (later turns may differ: see the JSON).
+    const first = data.turns[0]?.replies[0];
+    const cards = turns.flatMap(t => t.cards);
+    for (const name of [...new Set(cards.map(c => c.model))]) {
+      const c = cards.find(c => c.model === name);
+      out.push(`- **${modelLine(c)}**: ${settingsLine(c)}`);
+    }
+    if (first?.fields?.system) out.push("", "**System:**", "", first.fields.system);
+    data.turns.forEach((t, i) => {
+      out.push("", `## Turn ${i + 1}`, "", "**User:**", "", t.user);
+      for (const [k, v] of Object.entries(t.extra || {})) if (v) out.push("", `*${k}:* ${v}`);
+      const several = t.replies.length > new Set(t.replies.map(r => r.model)).size;
+      for (const r of t.replies)
+        out.push("", `**${r.model}**` + notes([...(several ? [`seed ${r.settings.seed}`] : []),
+                 ...(several && r.kept ? ["kept"] : []), ...endNote(r)]) + ":", "", r.output.trim());
+    });
+  } else {
+    for (const el of $("cards").querySelectorAll(".card")) {
+      const card = cardData.get(el), r = cardRecord(card);
+      out.push(`## ${modelLine(card)}`, "", `*${settingsLine(card)}*${notes(endNote(r))}`, "",
+               ...textOf(card, true, true).split("\n").map(l => "> " + l), "", r.output, "");
+    }
+  }
+  return out.join("\n").trimEnd() + "\n";
+}
+
+function exportAs(kind) {
+  const data = exportData();
+  if (!(data.turns || data.cards).length) return;
+  const body = kind === "json" ? JSON.stringify(data, null, 2) : toMarkdown(data);
+  const stamp = data.exported.slice(0, 19).replace(/[T:]/g, "-");
+  const a = Object.assign(document.createElement("a"), {
+    href: URL.createObjectURL(new Blob([body], { type: kind === "json" ? "application/json" : "text/markdown" })),
+    download: `suzunaan-${data.mode}-${stamp}.${kind}`,
+  });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);   // at once can cancel the download
 }
 
 // ---------- visualisations ----------
