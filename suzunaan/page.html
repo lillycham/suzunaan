@@ -77,6 +77,7 @@
   .card.attn-on .tokens span { background: color-mix(in oklab, var(--attn) calc(var(--w, 0) * 90%), transparent); }
   .card.attn-on .tokens span.from { outline: 2px solid var(--attn); outline-offset: 1px; }
   .card.attn-on .tokens span.out { opacity: .35; }
+  .card.attn-on .tokens span.target { outline: 2px dashed var(--hot); outline-offset: 1px; }
 
   .attn { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
   .attn-title { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; font-size: 13px; }
@@ -570,10 +571,21 @@ function fillTip(t) {
 }
 
 // ---------- attention ----------
+// Click a token: where every head looks from it. Shift-click a token while that is
+// shown: the weight every head gives to that token (the target) instead, to find the
+// heads that read one particular token. Shift-click the target again to clear it.
+document.addEventListener("mousedown", e => {      // no text selection on shift-click
+  if (e.shiftKey && e.target.closest(".tokens span")) e.preventDefault();
+});
+
 async function clickToken(card, e) {
   const s = e.target.closest("span");
   if (!s || running.length || !card.caps.includes("attention")) return;
   const t = +s.dataset.index;
+  if (e.shiftKey && card.attn) {
+    card.target = card.target === t ? null : t;
+    return showAttention(card);
+  }
   const res = await fetch("/api/attention", { method: "POST",
     body: JSON.stringify({ model: card.model, ids: card.ids, t, ablate: card.ablate || [] }) });
   const data = await res.json();
@@ -591,21 +603,34 @@ function topOf(card, w, k) {
 function showAttention(card) {
   const { t, offset, weights } = card.attn;
   const [L, H] = card.head;
+  // The target, if any: its weight from every head. 0 when it is after the clicked
+  // token (not visible) or before the window the model sees.
+  const g = card.target ?? null;
+  const toTarget = w => g !== null && g >= offset && g <= t ? w[g - offset] : 0;
   card.el.classList.add("attn-on");
   for (const s of card.el.querySelectorAll(".tokens span")) {
     const i = +s.dataset.index;
     const inView = i >= offset && i <= t;
     s.classList.toggle("from", i === t);
+    s.classList.toggle("target", i === g);
     s.classList.toggle("out", !inView);
     s.style.setProperty("--w", inView ? weights[L][H][i - offset] : 0);
   }
   const panel = card.el.querySelector(".attn");
   panel.classList.remove("hidden");
-  const piece = card.tokens[t].piece;
-  panel.innerHTML = `<div class="attn-title"><b></b><span class="hint">Each cell: the token that head looks at most, and its weight.</span>
+  const piece = JSON.stringify(card.tokens[t].piece);
+  const target = g === null ? null : JSON.stringify(card.tokens[g].piece);
+  panel.innerHTML = `<div class="attn-title"><b></b><span class="hint"></span>
     <button class="btn ghost">Clear (Esc)</button></div><div class="grid"></div><div class="top-list"></div>`;
-  panel.querySelector("b").textContent = `Attention from ${JSON.stringify(piece)} (token ${t}), layer ${L} head ${H}`;
-  panel.querySelector("button").onclick = () => clearAttention(card.el);
+  panel.querySelector("b").textContent = g === null
+    ? `Attention from ${piece} (token ${t}), layer ${L} head ${H}`
+    : `Weight from ${piece} (token ${t}) to ${target} (token ${g})`;
+  panel.querySelector(".hint").textContent = g === null
+    ? "Each cell: the token that head looks at most, and its weight. Shift-click a token to see every head's weight to it."
+    : g > t ? "The target comes after this token, so no head can see it."
+    : g < offset ? "The target is before the window the model sees from here."
+    : "Each cell: that head's weight to the target, and its rank among the tokens it looks at. Shift-click the target again to go back.";
+  panel.querySelector("button").onclick = () => clearAttention(card.el, card);
   const grid = panel.querySelector(".grid");
   grid.style.gridTemplateColumns = `auto repeat(${weights[0].length}, minmax(64px, 1fr))`;
   grid.append(Object.assign(document.createElement("div"), { className: "lab" }));
@@ -613,24 +638,38 @@ function showAttention(card) {
   weights.forEach((row, l) => {
     grid.append(Object.assign(document.createElement("div"), { className: "lab", textContent: "L" + l }));
     row.forEach((w, h) => {
-      const [[x, j]] = topOf(card, w, 1);
       const b = document.createElement("button");
-      b.textContent = `${vis(card.tokens[j].piece).slice(0, 7)} ${x.toFixed(2).slice(1)}`;
-      b.title = `layer ${l} head ${h}: ${JSON.stringify(card.tokens[j].piece)} at ${x.toFixed(3)}`;
-      b.style.setProperty("--w", x);
+      if (g === null) {
+        const [[x, j]] = topOf(card, w, 1);
+        b.textContent = `${vis(card.tokens[j].piece).slice(0, 7)} ${x.toFixed(2).slice(1)}`;
+        b.title = `layer ${l} head ${h}: ${JSON.stringify(card.tokens[j].piece)} at ${x.toFixed(3)}`;
+        b.style.setProperty("--w", x);
+      } else {
+        const x = toTarget(w), rank = w.filter(v => v > x).length + 1;
+        b.textContent = `${x.toFixed(3).slice(1)}  #${rank}`;
+        b.title = `layer ${l} head ${h}: ${x.toFixed(4)} to ${target}, its #${rank} of ${w.length} tokens`;
+        b.style.setProperty("--w", Math.min(1, x * 2));        // doubled: weights to one token are small
+      }
       b.classList.toggle("on", l === L && h === H);
       b.onclick = () => { card.head = [l, h]; showAttention(card); };
       grid.append(b);
     });
   });
-  panel.querySelector(".top-list").textContent = "Top 5: " + topOf(card, weights[L][H], 5)
-    .map(([x, j]) => `${JSON.stringify(card.tokens[j].piece)} (token ${j}) ${x.toFixed(3)}`).join("   ");
+  if (g === null) {
+    panel.querySelector(".top-list").textContent = "Top 5: " + topOf(card, weights[L][H], 5)
+      .map(([x, j]) => `${JSON.stringify(card.tokens[j].piece)} (token ${j}) ${x.toFixed(3)}`).join("   ");
+  } else {
+    const heads = weights.flatMap((row, l) => row.map((w, h) => [toTarget(w), l, h])).sort((a, b) => b[0] - a[0]);
+    panel.querySelector(".top-list").textContent = `Heads that look most at ${target}: ` + heads.slice(0, 8)
+      .map(([x, l, h]) => `L${l}H${h} ${x.toFixed(3)}`).join("   ");
+  }
 }
 
-function clearAttention(el) {
+function clearAttention(el, card = cardData.get(el)) {
   el.classList.remove("attn-on");
   el.querySelector(".attn").classList.add("hidden");
-  for (const s of el.querySelectorAll(".tokens span")) s.classList.remove("from", "out");
+  for (const s of el.querySelectorAll(".tokens span")) s.classList.remove("from", "out", "target");
+  if (card) card.target = null;
 }
 
 // ---------- visualisations ----------
