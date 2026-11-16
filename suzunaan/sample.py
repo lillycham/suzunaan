@@ -65,9 +65,19 @@ def sample(backend: Backend, prompt, n, temperature=0.8, seed=0, top_k=0, top_p=
     g = torch.Generator().manual_seed(seed)
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     ids = list(prompt.ids)
+    # A cached decoder while the ids fit in the context. The ablation is fixed for the
+    # whole generation and every step runs inside it, so the cache never goes stale.
+    make_cached = getattr(backend, "decoder", None)
+    cached = make_cached() if make_cached else None
     for _ in range(n):
         with lock, (backend.ablated(ablate) if ablate else nullcontext()):
-            logits = backend.logits(ids[-backend.context:]).float().cpu()
+            if cached and len(ids) <= backend.context:
+                logits = cached.logits(ids).float().cpu()
+            else:
+                # Past the context, the last `context` ids from scratch, as without a
+                # cache. (For a recurrent model this differs from streaming on.)
+                cached = None
+                logits = backend.logits(ids[-backend.context:]).float().cpu()
             if after_step:
                 after_step()
         p = F.softmax(logits, dim=-1)

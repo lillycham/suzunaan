@@ -50,6 +50,36 @@ def test_sample_slides_past_context(toy):
     assert len(tokens) == toy.context + 10
 
 
+class Uncached(ToyBackend):
+    decoder = None
+
+
+class Counted(ToyBackend):
+    """Counts the uncached forward passes."""
+    calls = 0
+
+    def logits(self, ids):
+        self.calls += 1
+        return super().logits(ids)
+
+
+def test_decoder_matches_logits(toy):
+    ids = list(b"Once upon a time")
+    d = toy.decoder()
+    for n in (5, 6, 7, len(ids)):           # the prompt, then one, then several at once
+        assert torch.allclose(d.logits(ids[:n]), toy.logits(ids[:n]), atol=1e-5)
+
+
+@pytest.mark.parametrize("ablate", [(), ((0, 1), (1, 3))])
+def test_cached_sample_is_the_uncached_sample(toy, ablate):
+    # A 60-token prompt: cached up to the context of 64, then the sliding window.
+    prompt, n = Prompt([65] * 60), toy.context + 10
+    run = lambda b: [t["id"] for t in sample(b, prompt, n, seed=5, ablate=ablate)]
+    counted = Counted()
+    assert run(counted) == run(Uncached())
+    assert counted.calls == n - (toy.context - 60 + 1)       # only past the context
+
+
 def test_attention_rows_sum_to_one(toy):
     ids = list(b"abcabcabc")
     offset, w = views.attention_from(toy, ids, 5)

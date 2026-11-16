@@ -95,6 +95,9 @@ class ToyBackend:
     def logits(self, ids):
         return self.model(torch.tensor([ids], device=self.device))[0, -1]
 
+    def decoder(self):
+        return ToyDecoder(self.model, self.device)
+
     def trace(self, ids, want, visit):
         with hooks() as add:
             for i, b in enumerate(self.model.blocks):
@@ -117,6 +120,35 @@ class ToyBackend:
         if not heads:
             return nullcontext()
         return zero_heads([b.attn.o_proj for b in self.model.blocks], heads, self.model.blocks[0].attn.head_dim)
+
+
+class ToyDecoder:
+    """Cached generation: each block keeps the keys and values of the ids so far, and
+    each call runs only the new ids. The output projection runs as in Toy, so the
+    ablation hooks work on it."""
+
+    def __init__(self, model, device):
+        self.model, self.device = model, device
+        self.fed, self.kv = 0, [None] * len(model.blocks)
+
+    def logits(self, ids):
+        m, start = self.model, self.fed
+        new = torch.tensor([ids[start:]], device=self.device)
+        x = m.emb(new) + m.pos(torch.arange(start, len(ids), device=self.device))
+        for i, b in enumerate(m.blocks):
+            a = b.attn
+            B, T, C = x.shape
+            q, k, v = (t.transpose(1, 2) for t in a.qkv(b.ln1(x)).view(B, T, 3, a.heads, a.head_dim).unbind(2))
+            if self.kv[i] is not None:
+                k, v = torch.cat([self.kv[i][0], k], 2), torch.cat([self.kv[i][1], v], 2)
+            self.kv[i] = k, v
+            s = q @ k.transpose(-2, -1) / a.head_dim ** 0.5                     # (B, H, T, S)
+            mask = torch.arange(k.shape[2], device=x.device) <= torch.arange(start, len(ids), device=x.device)[:, None]
+            w = F.softmax(s.masked_fill(~mask, float("-inf")), dim=-1)
+            x = x + a.o_proj((w @ v).transpose(1, 2).reshape(B, T, C))
+            x = x + b.down(F.gelu(b.up(b.ln2(x))))
+        self.fed = len(ids)
+        return m.out(m.ln(x))[0, -1]
 
 
 def catalog():

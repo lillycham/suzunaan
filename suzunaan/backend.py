@@ -10,6 +10,11 @@ inside the model; `capabilities` says which of them this backend has.
     lens         trace(..., {"resid"}) + unembed   logit lens
     neurons      trace(..., {"mlp"})   neurons
     ablate       ablated(heads)        "switch off heads"
+
+One more optional method makes generation fast: decoder() gives a Decoder, which
+keeps a cache (keys and values, a recurrent state) between steps, so that each new
+token costs one token's work and not the whole prefix. It is not a capability, as no
+view needs it: sample() uses it when the backend has it, and logits() when not.
 """
 from __future__ import annotations
 
@@ -101,6 +106,19 @@ class Catalog:
         raise ValueError(f"Unknown mode {mode_id!r}")
 
 
+class Decoder(Protocol):
+    """The state of one generation, from Backend.decoder(). Each call gives the ids so
+    far, which extend the ids of the call before (the first call has the prompt), so
+    the decoder runs only the new ones. Make a new decoder for each generation.
+
+    sample() uses a decoder only while the ids fit in the backend's context. Past it,
+    sample() calls logits() on the last `context` ids, the same as without a decoder.
+    """
+
+    def logits(self, ids: list[int]) -> torch.Tensor:
+        """The same as Backend.logits(ids), shape (vocab,), with -inf for unused rows."""
+
+
 @runtime_checkable
 class Backend(Protocol):
     """One loaded model. Calls come one at a time (the server holds a lock).
@@ -108,6 +126,11 @@ class Backend(Protocol):
     layers, heads: the grid of the attention views and of "switch off heads". For a
     model that runs a block more than once (a looped model), count each run of a block
     as its own layer, in the order they run.
+
+    Optional, outside the protocol (so isinstance does not need it): decoder() ->
+    Decoder, for cached generation; see Decoder. Set decoder = None to switch it off.
+    A decoder's calls run inside the same ablated(heads) as the rest of its
+    generation, so its cache must hold what the model computes with those heads off.
     """
     layers: int
     heads: int
